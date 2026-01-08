@@ -667,5 +667,6 @@ If you find this project useful, please:
 
 **Made with ❤️ for recruiters and HR professionals**
 
+[⭐ Star on GitHub](https://github.com/mibrahim0499/candidate-scrapper) • [🐛 Report Bug](https://github.com/mibrahim0499/candidate-scrapper/issues) • [💡 Request Feature](https://github.com/mibrahim0499/candidate-scrapper/issues)
+
 </div>
-# candidate-scrapper
