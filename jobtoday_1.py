@@ -17,13 +17,43 @@ load_dotenv()
 logger = logging.getLogger(__name__)
 
 class JobTodayWebhookScraper:
-    def __init__(self):
-        self.email = os.getenv('JOBTODAY_EMAIL')
-        self.password = os.getenv('JOBTODAY_PASSWORD')
+    def __init__(self, config=None):
+        # Accept config from parameter or use environment variables
+        if config:
+            self.email = config.get('email') or os.getenv('JOBTODAY_EMAIL')
+            self.password = config.get('password') or os.getenv('JOBTODAY_PASSWORD')
+            self.job_id = config.get('jobId') or config.get('job_id') or os.getenv('JOB_ID', "p3j9ox")
+            
+            # Airtable setup from config
+            self.airtable_token = config.get('airtablePat') or config.get('airtable_pat') or os.getenv('AIRTABLE_PAT')
+            self.airtable_base_id = config.get('airtableBaseId') or config.get('airtable_base_id') or os.getenv('AIRTABLE_BASE_ID')
+            self.airtable_table_name = config.get('airtableTableName') or config.get('airtable_table_name') or os.getenv('AIRTABLE_TABLE_NAME', 'Candidates')
+            
+            # n8n webhook from config
+            self.n8n_webhook_url = config.get('n8nWebhookUrl') or config.get('n8n_webhook_url') or os.getenv('N8N_WEBHOOK_URL')
+            
+            # OpenAI API from config
+            self.openai_api_key = config.get('openaiApiKey') or config.get('openai_api_key') or os.getenv('OPENAI_API_KEY')
+        else:
+            # Fallback to environment variables
+            self.email = os.getenv('JOBTODAY_EMAIL')
+            self.password = os.getenv('JOBTODAY_PASSWORD')
+            self.job_id = os.getenv('JOB_ID', "p3j9ox")
+            
+            # Airtable setup
+            self.airtable_token = os.getenv('AIRTABLE_PAT')
+            self.airtable_base_id = os.getenv('AIRTABLE_BASE_ID')
+            self.airtable_table_name = os.getenv('AIRTABLE_TABLE_NAME', 'Candidates')
+            
+            # n8n webhook
+            self.n8n_webhook_url = os.getenv('N8N_WEBHOOK_URL')
+            
+            # OpenAI API
+            self.openai_api_key = os.getenv('OPENAI_API_KEY')
+        
         if not self.email or not self.password:
             raise ValueError("JOBTODAY_EMAIL and JOBTODAY_PASSWORD must be set")
             
-        self.job_id = "p3j9ox" 
         self.base_url = "https://web.jobtoday.com"
         self.candidates = []
         self.processed_names = set()
@@ -31,19 +61,18 @@ class JobTodayWebhookScraper:
         self.browser = None
         self.job_role = None
         
-        # Airtable setup
-        self.airtable_token = os.getenv('AIRTABLE_PAT')
-        self.airtable_base_id = os.getenv('AIRTABLE_BASE_ID')
-        self.airtable_table_name = os.getenv('AIRTABLE_TABLE_NAME', 'Candidates')
-        self.airtable_api_url = f"https://api.airtable.com/v0/{self.airtable_base_id}/{self.airtable_table_name}"
-        
-        # n8n webhook
-        self.n8n_webhook_url = os.getenv('N8N_WEBHOOK_URL')
+        # Build Airtable API URL if credentials are available
+        if self.airtable_base_id:
+            self.airtable_api_url = f"https://api.airtable.com/v0/{self.airtable_base_id}/{self.airtable_table_name}"
+        else:
+            self.airtable_api_url = None
         
         if self.airtable_token and self.airtable_base_id:
             print("✓ Airtable configured")
         if self.n8n_webhook_url:
             print("✓ n8n webhook configured")
+        if self.openai_api_key:
+            print("✓ OpenAI API configured")
         
     async def initialize_browser(self, headless=True):
         """Initialize browser with Render-compatible settings"""
@@ -283,6 +312,152 @@ class JobTodayWebhookScraper:
             return True
         except:
             return False
+        
+
+    async def dismiss_popups(self):
+        """Best-effort dismissal of popups that may block clicks (Intercom, dialogs, etc.)"""
+        try:
+            await self.page.evaluate(
+                'document.querySelectorAll("[id^=intercom-container], .intercom-lightweight-app, .intercom-messenger-frame").forEach(el => el.remove())'
+            )
+        except Exception:
+            pass
+
+        try:
+            await self.page.keyboard.press('Escape')
+        except Exception:
+            pass
+
+    async def scrape_chat_history(self):
+        """Scrape the full chat history from the messenger page and return a plain text transcript."""
+        chat_log = []
+        try:
+            chat_container_selector = 'div._container_i9fq9_12'
+            await self.page.wait_for_selector(chat_container_selector, timeout=30000)
+
+            all_blocks = self.page.locator(f'{chat_container_selector} > div')
+            count = await all_blocks.count()
+
+            for i in range(count):
+                block = all_blocks.nth(i)
+                entry = ""
+                block_class = await block.get_attribute('class') or ""
+
+                # Date separators
+                if 'r-1awozwy' in block_class and 'r-5oul0u' in block_class:
+                    date_locator = block.locator('div.r-1rbol0d')
+                    if await date_locator.count() > 0:
+                        date_text = await date_locator.first.inner_text(timeout=500)
+                        if any(day in date_text for day in ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']):
+                            entry = f"\n--- {date_text.strip()} ---"
+                            if entry and entry not in chat_log:
+                                chat_log.append(entry)
+                            continue
+
+                # Recruiter messages (blue)
+                if 'r-88pszg' in block_class:
+                    time_locator = block.locator('div[class*="r-a5pmau"], div[style*="margin-right: 12px;"]')
+                    time = await time_locator.first.inner_text() if await time_locator.count() > 0 else ""
+
+                    msg_text_locator = block.locator('div.text-white.break-word')
+                    if await msg_text_locator.count() > 0:
+                        msg = await msg_text_locator.first.inner_text()
+                        if msg:
+                            entry = f"[{time}] Recruiter: {msg.strip()}"
+                    elif await block.locator('div[class*="r-3hmvjm"]').count() > 0:
+                        system_msg = await block.locator('div[class*="r-3hmvjm"]').first.inner_text()
+                        entry = f"[{time}] System: {' '.join(system_msg.split())}"
+
+                    if entry and entry not in chat_log:
+                        chat_log.append(entry)
+                    continue
+
+                # Candidate messages (grey)
+                if 'r-1jkjb' in block_class:
+                    if await block.locator('div[class*=\"r-6koalj\"]').count() > 0:
+                        continue
+
+                    time_locator = block.locator('div[class*="r-1b7u577"]')
+                    time = await time_locator.first.inner_text() if await time_locator.count() > 0 else ""
+
+                    msg_text_locator = block.locator('div.break-word[style*="white-space: pre-wrap;"]')
+                    file_locator = block.locator('div[class*="r-1iln25a"]')
+                    applied_locator = block.locator('div[class*="r-1gjx2kl"]')
+
+                    if await msg_text_locator.count() > 0:
+                        texts = await msg_text_locator.all_inner_texts()
+                        msg = "\n".join(t.strip() for t in texts if t.strip())
+                        if msg:
+                            entry = f"[{time}] Candidate: {msg}"
+                    elif await file_locator.count() > 0:
+                        file_name = await file_locator.first.inner_text()
+                        entry = f"[{time}] Candidate: [Sent File: {file_name.strip()}]"
+                    elif await applied_locator.count() > 0:
+                        system_msg = await applied_locator.first.inner_text()
+                        entry = f"[{time}] System: {' '.join(system_msg.split())}"
+
+                    if entry and entry not in chat_log:
+                        chat_log.append(entry)
+                    continue
+
+        except Exception:
+            return "Error scraping chat history."
+
+        if not chat_log:
+            return "No chat messages found."
+
+        return "\n".join(chat_log).replace('\n\n\n', '\n\n')
+
+    def generate_chat_summary(self, chat_history: str) -> str:
+        """Generate a short conversation summary using OpenAI API (if configured)."""
+        if not getattr(self, 'openai_api_key', None):
+            return "N/A"
+
+        if not chat_history or chat_history in {"N/A", "No chat messages found.", "Error scraping chat history."}:
+            return "N/A"
+
+        try:
+            headers = {
+                'Authorization': f'Bearer {self.openai_api_key}',
+                'Content-Type': 'application/json'
+            }
+
+            payload = {
+                'model': 'gpt-4o-mini',
+                'messages': [
+                    {
+                        'role': 'system',
+                        'content': (
+                            'You are a helpful assistant that summarizes job application conversations. '
+                            'Provide a concise summary highlighting key points: interest level, availability, '
+                            'qualifications mentioned, questions asked, and next steps. Keep under 150 words.'
+                        )
+                    },
+                    {
+                        'role': 'user',
+                        'content': f'Please summarize this conversation between a recruiter and a job candidate:\n\n{chat_history}'
+                    }
+                ],
+                'temperature': 0.3,
+                'max_tokens': 300
+            }
+
+            response = requests.post(
+                'https://api.openai.com/v1/chat/completions',
+                headers=headers,
+                json=payload,
+                timeout=45
+            )
+
+            if response.status_code == 200:
+                result = response.json()
+                return result['choices'][0]['message']['content'].strip()
+
+            return "Error generating summary"
+
+        except Exception:
+            return "Error generating summary"
+
 
     async def scrape_section(self, section_name):
         """Improved section scraping with better state management"""
@@ -608,6 +783,31 @@ class JobTodayWebhookScraper:
                 details['languages'] = await get_text(lang_block)
             except:
                 details['languages'] = "N/A"
+
+            # Chat history + summary (best-effort)
+            details['chat_history'] = "N/A"
+            details['chat_summary'] = "N/A"
+            try:
+                await self.dismiss_popups()
+
+                chat_button = profile_pane.locator('button:has-text("Chat with")').first
+                if await chat_button.count() > 0:
+                    await chat_button.click(timeout=15000)
+                    await self.page.wait_for_url(lambda url: '/messenger' in url, timeout=60000)
+                    await asyncio.sleep(2)
+                    await self.dismiss_popups()
+
+                    details['chat_history'] = await self.scrape_chat_history()
+                    details['chat_summary'] = self.generate_chat_summary(details['chat_history'])
+
+                    # Back to profile view
+                    try:
+                        await self.page.go_back(wait_until='domcontentloaded', timeout=30000)
+                        await asyncio.sleep(1)
+                    except Exception:
+                        pass
+            except Exception:
+                pass
 
             return details
             

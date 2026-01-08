@@ -1,7 +1,11 @@
 flask
+flask-cors
 requests
 playwright
 python-dotenv 
 pandas
 schedule
 gunicorn
+openai
+ngrok
+cryptography

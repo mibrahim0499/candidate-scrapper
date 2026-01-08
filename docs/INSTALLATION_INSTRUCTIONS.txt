@@ -1,0 +1,120 @@
+INSTALLATION INSTRUCTIONS
+=========================
+
+Step 1: Install Missing Dependencies
+-------------------------------------
+For macOS/Linux:
+    ./install_dependencies.sh
+
+Or manually:
+    source venv/bin/activate
+    pip install flask-cors cryptography
+
+For Windows:
+    venv\Scripts\python.exe -m pip install flask-cors cryptography
+
+Or double-click:
+    install_dependencies.bat
+
+
+Step 2: Load Extension in Chrome
+---------------------------------
+1. Open Chrome and go to: chrome://extensions/
+2. Enable "Developer mode" (toggle in top right)
+3. Click "Load unpacked"
+4. Select the "extension" folder from this project
+5. The extension should appear in your extensions list
+
+
+Step 3: Test the Extension
+---------------------------
+1. Start the backend API:
+   python scraper_api.py
+   
+   Or:
+   venv\Scripts\python.exe scraper_api.py
+
+2. The backend should start on http://localhost:5001 (default port, change if needed)
+
+3. Click the extension icon in Chrome
+4. Click "Start Setup"
+5. Configure:
+   - Backend URL: http://localhost:5001 (default port to avoid macOS AirPlay conflict)
+   - Your JobToday credentials
+   - Your Job ID
+   - Optional: Airtable, n8n, OpenAI settings
+
+6. Click "Start Scraping" to test
+
+Note: If port 5001 is also in use, you can set a custom port:
+   PORT=8080 python scraper_api.py
+   Then use: http://localhost:8080 in the extension
+
+
+What the Extension Does
+------------------------
+✓ Automatically collects candidate information from JobToday
+✓ Extracts: name, phone, email, location, experience, certificates, languages
+✓ Scrapes full chat history between you and candidates
+✓ Generates AI summaries of conversations (if OpenAI key provided)
+✓ Saves data to JSON and CSV files
+✓ Optionally sends to Airtable and n8n
+
+
+Files Created
+-------------
+- extension/manifest.json - Extension configuration
+- extension/popup.html/js - Main extension UI
+- extension/onboarding.html/js - Setup wizard
+- extension/background.js - Background service worker
+- extension/styles.css - UI styling
+- config_storage.py - Secure config storage
+- scraper_api.py - Enhanced API with extension support
+- jobtoday_1.py - Updated scraper accepting config
+
+
+New API Endpoints
+-----------------
+POST /api/configure - Save configuration
+GET /api/config - Get saved configuration
+POST /api/validate-credentials - Test JobToday login
+POST /api/validate-job-id - Verify job ID exists
+POST /trigger-scrape - Start scraping (with config in body)
+GET /status - Get real-time status
+GET /health - Health check
+
+
+Deployment
+----------
+To deploy the backend to production:
+
+1. Deploy to Render.com, Railway.app, or similar
+2. Update requirements.txt is used (already includes flask-cors, cryptography)
+3. Set environment variables if not using extension config
+4. Update extension with production backend URL
+
+To distribute the extension:
+1. Zip the extension folder
+2. Submit to Chrome Web Store or distribute manually
+
+
+Troubleshooting
+---------------
+Backend won't start:
+- Make sure flask-cors is installed: pip install flask-cors
+- Make sure cryptography is installed: pip install cryptography
+- Run: venv\Scripts\python.exe scraper_api.py
+
+Extension won't load:
+- Check all files are in extension/ folder
+- Verify manifest.json is valid
+- Check browser console (F12) for errors
+
+CORS errors:
+- Verify flask-cors is installed
+- Check backend logs
+
+Config not saving:
+- Check data/ directory exists
+- Verify cryptography package works
+

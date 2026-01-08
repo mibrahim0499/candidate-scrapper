@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JobToday Scraper</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- Onboarding Container -->
+    <div id="onboardingContainer" class="onboarding-container" style="display: none;">
+        <div class="step-indicator" id="stepIndicator"></div>
+        
+        <!-- Step 1: Welcome -->
+        <div class="step active" id="step1">
+            <h2>Welcome to JobToday Scraper!</h2>
+            <p>This tool helps you automatically collect candidate information from JobToday without any technical knowledge.</p>
+            <p>We'll guide you through a simple setup process that takes just a few minutes.</p>
+            <button class="btn btn-primary btn-full" id="step1Next">Get Started</button>
+        </div>
+        
+        <!-- Step 2: JobToday Credentials -->
+        <div class="step" id="step2">
+            <h2>JobToday Login</h2>
+            <p>Enter your JobToday account credentials.</p>
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" placeholder="your-email@example.com">
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" placeholder="Your password">
+            </div>
+            <div id="credentialsTestResult" class="test-result"></div>
+            <div class="navigation">
+                <button class="btn btn-secondary" id="step2Back">Back</button>
+                <button class="btn btn-primary" id="step2Test">Test</button>
+                <button class="btn btn-primary" id="step2Next" disabled>Next</button>
+            </div>
+        </div>
+        
+        <!-- Step 3: Job ID -->
+        <div class="step" id="step3">
+            <h2>Job ID</h2>
+            <p>Enter the Job ID from your job posting URL.</p>
+            <div class="help-text">
+                <strong>Example:</strong> If URL is <code>https://web.jobtoday.com/jobs/p3j9ox</code><br>
+                Your Job ID is: <code>p3j9ox</code>
+            </div>
+            <div class="form-group">
+                <label for="jobId">Job ID</label>
+                <input type="text" id="jobId" placeholder="p3j9ox">
+            </div>
+            <div id="jobIdTestResult" class="test-result"></div>
+            <div class="navigation">
+                <button class="btn btn-secondary" id="step3Back">Back</button>
+                <button class="btn btn-primary" id="step3Test">Verify</button>
+                <button class="btn btn-primary" id="step3Next" disabled>Next</button>
+            </div>
+        </div>
+        
+        <!-- Step 4: Optional Integrations -->
+        <div class="step" id="step4">
+            <h2>Optional Integrations</h2>
+            <p>You can skip these if you don't need them.</p>
+            
+            <div class="form-group">
+                <label for="airtablePat">Airtable Token <span class="optional-badge">Optional</span></label>
+                <input type="text" id="airtablePat" placeholder="pat...">
+            </div>
+            
+            <div class="form-group">
+                <label for="airtableBaseId">Airtable Base ID <span class="optional-badge">Optional</span></label>
+                <input type="text" id="airtableBaseId" placeholder="app...">
+            </div>
+            
+            <div class="form-group">
+                <label for="airtableTableName">Table Name</label>
+                <input type="text" id="airtableTableName" placeholder="Candidates" value="Candidates">
+            </div>
+            
+            <div class="form-group">
+                <label for="n8nWebhookUrl">n8n Webhook <span class="optional-badge">Optional</span></label>
+                <input type="text" id="n8nWebhookUrl" placeholder="https://...">
+            </div>
+            
+            <div class="form-group">
+                <label for="openaiApiKey">OpenAI Key <span class="optional-badge">Optional</span></label>
+                <input type="text" id="openaiApiKey" placeholder="sk-...">
+            </div>
+            
+            <div class="navigation">
+                <button class="btn btn-secondary" id="step4Back">Back</button>
+                <button class="btn btn-primary" id="step4Next">Next</button>
+            </div>
+        </div>
+        
+        <!-- Step 5: Ready -->
+        <div class="step" id="step5">
+            <h2>You're All Set! 🎉</h2>
+            <p>Your configuration has been saved.</p>
+            <div class="help-text" id="summaryContent"></div>
+            <div class="navigation">
+                <button class="btn btn-secondary" id="step5Back">Back</button>
+                <button class="btn btn-primary" id="step5Save" style="flex: 2;">Finish Setup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Container -->
+    <div class="container" id="mainContainer" style="display: none;">
+        <header>
+            <h1>JobToday Scraper</h1>
+            <div class="status-indicator" id="statusIndicator">
+                <span class="status-dot" id="statusDot"></span>
+                <span id="statusText">Checking...</span>
+            </div>
+        </header>
+
+        <!-- Dashboard View -->
+        <div id="dashboardView" class="view">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-icon">👥</div>
+                    <div class="stat-content">
+                        <div class="stat-value" id="totalCandidates">-</div>
+                        <div class="stat-label">Total Candidates</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">💬</div>
+                    <div class="stat-content">
+                        <div class="stat-value" id="candidatesWithChat">-</div>
+                        <div class="stat-label">With Chat</div>
+                    </div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-icon">🆕</div>
+                    <div class="stat-content">
+                        <div class="stat-value" id="newToday">-</div>
+                        <div class="stat-label">New Today</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="recent-candidates">
+                <div class="section-header">
+                    <h2>Recent Candidates</h2>
+                    <button id="viewAllBtn" class="btn-link">View All →</button>
+                </div>
+                <div id="recentCandidatesList" class="candidates-preview"></div>
+            </div>
+
+            <div class="progress-section" id="progressSection" style="display: none;">
+                <div class="progress-header">
+                    <span id="progressText">Processing...</span>
+                    <span id="progressPercent">0%</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <div class="progress-details" id="progressDetails"></div>
+            </div>
+
+            <div class="actions">
+                <button id="startScrapeBtn" class="btn btn-primary" disabled>Start Scraping</button>
+                <button id="settingsBtn" class="btn btn-secondary">Settings</button>
+            </div>
+        </div>
+
+        <!-- Candidates List View -->
+        <div id="candidatesListView" class="view" style="display: none;">
+            <div class="view-header">
+                <button id="backToDashboardBtn" class="btn-icon">←</button>
+                <h2>All Candidates</h2>
+            </div>
+            <div class="search-filter-bar">
+                <input type="text" id="searchInput" class="search-input" placeholder="Search by name, phone, or location...">
+                <div class="filter-buttons">
+                    <button class="filter-btn active" data-filter="all">All</button>
+                    <button class="filter-btn" data-filter="chat">With Chat</button>
+                    <button class="filter-btn" data-filter="new">New</button>
+                </div>
+            </div>
+            <div id="candidatesList" class="candidates-list"></div>
+        </div>
+
+        <!-- Candidate Detail View -->
+        <div id="candidateDetailView" class="view" style="display: none;">
+            <div class="view-header">
+                <button id="backToListBtn" class="btn-icon">←</button>
+                <h2 id="candidateDetailName">Candidate</h2>
+            </div>
+            <div class="candidate-detail-tabs">
+                <button class="tab-btn active" data-tab="overview">Overview</button>
+                <button class="tab-btn" data-tab="chat">Chat</button>
+                <button class="tab-btn" data-tab="experience">Experience</button>
+            </div>
+            <div class="candidate-detail-content">
+                <!-- Overview Tab -->
+                <div id="overviewTab" class="tab-content active">
+                    <div class="detail-section">
+                        <h3>Contact Information</h3>
+                        <div class="info-grid">
+                            <div class="info-item">
+                                <label>Phone:</label>
+                                <span id="detailPhone">-</span>
+                            </div>
+                            <div class="info-item">
+                                <label>Email:</label>
+                                <span id="detailEmail">-</span>
+                            </div>
+                            <div class="info-item">
+                                <label>Location:</label>
+                                <span id="detailLocation">-</span>
+                            </div>
+                            <div class="info-item">
+                                <label>Application Date:</label>
+                                <span id="detailAppDate">-</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="detail-section">
+                        <h3>About</h3>
+                        <p id="detailAbout" class="detail-text">-</p>
+                    </div>
+                    <div class="detail-section">
+                        <h3>Languages</h3>
+                        <p id="detailLanguages" class="detail-text">-</p>
+                    </div>
+                    <div class="detail-section">
+                        <h3>Certificates</h3>
+                        <p id="detailCertificates" class="detail-text">-</p>
+                    </div>
+                </div>
+                
+                <!-- Chat Tab -->
+                <div id="chatTab" class="tab-content">
+                    <div class="chat-summary-box" id="chatSummaryBox" style="display: none;">
+                        <h3>Chat Summary</h3>
+                        <p id="chatSummaryText" class="summary-text">-</p>
+                    </div>
+                    <div id="chatContainer" class="chat-container">
+                        <div id="chatMessages" class="chat-messages"></div>
+                    </div>
+                </div>
+                
+                <!-- Experience Tab -->
+                <div id="experienceTab" class="tab-content">
+                    <div class="detail-section">
+                        <h3>Work Experience</h3>
+                        <div id="detailExperience" class="experience-content">-</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="errorMessage" class="error-message" style="display: none;"></div>
+        <div id="loadingIndicator" class="loading-indicator" style="display: none;">
+            <div class="spinner"></div>
+            <span>Loading...</span>
+        </div>
+    </div>
+
+    <script src="onboarding.js"></script>
+    <script src="popup.js"></script>
+</body>
+</html>
+
